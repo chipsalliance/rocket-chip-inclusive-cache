@@ -96,7 +96,7 @@ class SourceD(params: InclusiveCacheParameters) extends Module
   val s1_valid_r = (busy || io.req.valid) && s1_need_r && !s1_block_r
   val s1_need_pb = Mux(s1_req.prio(0), !s1_req.opcode(2), s1_req.opcode(0)) // hasData
   val s1_single = Mux(s1_req.prio(0), s1_req.opcode === Hint || s1_grant, s1_req.opcode === Release)
-  val s1_retires = !s1_single // retire all operations with data in s3 for bypass (saves energy)
+  val s1_retires = !s1_single && !(s1_req.prio(2) && s1_req.bad) // retire all operations with data in s3 for bypass (saves energy)
   // Alternatively: val s1_retires = s1_need_pb // retire only updates for bypass (less backpressure from WB)
   val s1_beats1 = Mux(s1_single, 0.U, UIntToOH1(s1_req.size, log2Up(params.cache.blockBytes)) >> log2Ceil(beatBytes))
   val s1_beat = (s1_req.offset >> log2Ceil(beatBytes)) | s1_counter
@@ -224,7 +224,7 @@ class SourceD(params: InclusiveCacheParameters) extends Module
   d.bits.size    := s3_req.size
   d.bits.source  := s3_req.source
   d.bits.sink    := s3_req.sink
-  d.bits.denied  := s3_req.bad
+  d.bits.denied  := s3_req.bad && s3_req.prio(0) // a ReleaseAck cannot report an error
   d.bits.data    := s3_rdata
   d.bits.corrupt := s3_req.bad && d.bits.opcode(0)
 
