@@ -221,11 +221,12 @@ class MSHR(params: InclusiveCacheParameters) extends Module
   val meta_no_clients = !meta.clients.orR
   val req_promoteT = req_acquire && Mux(meta.hit, meta_no_clients && meta.state === TIP, gotT)
 
-  when (request.prio(2) && (!params.firstLevel).B) { // always a hit
-    final_meta_writeback.dirty   := meta.dirty || request.opcode(0)
-    final_meta_writeback.state   := Mux(request.param =/= TtoT && meta.state === TRUNK, TIP, meta.state)
-    final_meta_writeback.clients := meta.clients & ~Mux(isToN(request.param), req_clientBit, 0.U)
-    final_meta_writeback.hit     := true.B // chained requests are hits
+  when (request.prio(2) && (!params.firstLevel).B) {
+    when (meta.hit) { // a miss is the release of a line whose Grant was denied: change nothing
+      final_meta_writeback.dirty   := meta.dirty || request.opcode(0)
+      final_meta_writeback.state   := Mux(request.param =/= TtoT && meta.state === TRUNK, TIP, meta.state)
+      final_meta_writeback.clients := meta.clients & ~Mux(isToN(request.param), req_clientBit, 0.U)
+    }
   } .elsewhen (request.control.flush && params.control.B) { // request.prio(0)
     when (meta.hit) {
       final_meta_writeback.dirty   := false.B
@@ -303,7 +304,7 @@ class MSHR(params: InclusiveCacheParameters) extends Module
                                          NtoT -> NtoT)))
   io.schedule.bits.d.bits.sink    := 0.U
   io.schedule.bits.d.bits.way     := meta.way
-  io.schedule.bits.d.bits.bad     := bad_grant
+  io.schedule.bits.d.bits.bad     := bad_grant || (request.prio(2) && !meta.hit)
   io.schedule.bits.e.bits.sink    := sink
   io.schedule.bits.x.bits.fail    := false.B
   io.schedule.bits.dir.bits.set   := request.set
@@ -572,18 +573,17 @@ class MSHR(params: InclusiveCacheParameters) extends Module
     when (new_request.prio(2) && (!params.firstLevel).B) {
       s_execute := false.B
       // Do we need to go dirty?
-      when (new_request.opcode(0) && !new_meta.dirty) {
+      when (new_meta.hit && new_request.opcode(0) && !new_meta.dirty) {
         s_writeback := false.B
       }
       // Does our state change?
-      when (isToB(new_request.param) && new_meta.state === TRUNK) {
+      when (new_meta.hit && isToB(new_request.param) && new_meta.state === TRUNK) {
         s_writeback := false.B
       }
       // Do our clients change?
-      when (isToN(new_request.param) && (new_meta.clients & new_clientBit) =/= 0.U) {
+      when (new_meta.hit && isToN(new_request.param) && (new_meta.clients & new_clientBit) =/= 0.U) {
         s_writeback := false.B
       }
-      assert (new_meta.hit)
     }
     // For X channel requests (ie: flush or invalidate)
     .elsewhen (new_request.control.flush && params.control.B) { // new_request.prio(0)
