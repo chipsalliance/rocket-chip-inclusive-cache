@@ -112,10 +112,15 @@ class WithInclusiveCache(
       l2Ctrl))
 
     def skipMMIO(x: TLClientParameters) = {
+      val dcacheAcquires = x.nodePath.last match { // a dcache that is a scratchpad has no other master
+        case n: TLClientNode => n.portParams.exists(_.anySupportProbe)
+        case _ => false
+      }
       val dcacheMMIO =
         x.requestFifo &&
         x.sourceId.start % 2 == 1 && // 1 => dcache issues acquires from another master
-        x.nodePath.last.name == "dcache.node"
+        x.nodePath.last.name == "dcache.node" &&
+        dcacheAcquires
       if (dcacheMMIO) None else Some(x)
     }
 
